@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meme Generator</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 1rem;
+      background: #1a1a1a;
+      color: #eee;
+    }
+    h1 { margin-top: 0; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .controls label { display: flex; align-items: center; gap: 0.5rem; }
+    input[type="file"] { color: #eee; }
+    input[type="text"] {
+      flex: 1;
+      min-width: 200px;
+      padding: 0.5rem;
+      font-size: 1rem;
+      background: #333;
+      border: 1px solid #555;
+      color: #eee;
+      border-radius: 4px;
+    }
+    input[type="range"] { width: 120px; }
+    input[type="number"] {
+      width: 4rem;
+      padding: 0.35rem;
+      background: #333;
+      border: 1px solid #555;
+      color: #eee;
+      border-radius: 4px;
+    }
+    button {
+      padding: 0.5rem 1rem;
+      font-size: 1rem;
+      background: #444;
+      border: 1px solid #666;
+      color: #eee;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    button:hover { background: #555; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .canvas-wrap {
+      margin: 1rem 0;
+      background: #222;
+      padding: 8px;
+      border-radius: 8px;
+      display: inline-block;
+    }
+    #canvas {
+      display: block;
+      max-width: 100%;
+      cursor: move;
+      border-radius: 4px;
+    }
+    .hint { font-size: 0.9rem; color: #999; margin-top: 0.5rem; }
+  </style>
+</head>
+<body>
+  <h1>Meme Generator</h1>
+  <div class="controls">
+    <label>
+      Image: <input type="file" id="imageInput" accept="image/*">
+    </label>
+    <label>
+      Text: <input type="text" id="textInput" placeholder="Your meme text">
+    </label>
+    <label>
+      Font size: <input type="range" id="fontSizeRange" min="12" max="120" value="48">
+      <input type="number" id="fontSizeNumber" min="12" max="200" value="48">
+    </label>
+    <button type="button" id="downloadBtn" disabled>Download PNG</button>
+  </div>
+  <div class="canvas-wrap">
+    <canvas id="canvas" width="800" height="450"></canvas>
+  </div>
+  <p class="hint">Select an image, type your text (it wraps to the next line automatically). Drag the text on the canvas to position it. Adjust font size with the slider or number.</p>
+
+  <script>
+    const MAX_CANVAS_WIDTH = 800;
+    const MAX_CANVAS_HEIGHT = 500;
+    const STROKE_WIDTH = 4;
+    const FONT_FAMILY = '"Impact", "Arial Black", sans-serif';
+    const TEXT_PADDING = 24;
+    const LINE_HEIGHT = 1.2;
+
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const imageInput = document.getElementById('imageInput');
+    const textInput = document.getElementById('textInput');
+    const fontSizeRange = document.getElementById('fontSizeRange');
+    const fontSizeNumber = document.getElementById('fontSizeNumber');
+    const downloadBtn = document.getElementById('downloadBtn');
+
+    let image = null;
+    let imageNaturalWidth = 0;
+    let imageNaturalHeight = 0;
+    let canvasDisplayWidth = 0;
+    let canvasDisplayHeight = 0;
+    let scaleX = 1;
+    let scaleY = 1;
+    let fontSize = 48;
+    let textX = canvas.width / 2;
+    let textY = canvas.height / 2;
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    function syncFontSizeFromRange() {
+      fontSize = parseInt(fontSizeRange.value, 10);
+      fontSizeNumber.value = fontSize;
+      draw();
+    }
+
+    function syncFontSizeFromNumber() {
+      let v = parseInt(fontSizeNumber.value, 10);
+      v = Math.max(12, Math.min(200, v));
+      fontSize = v;
+      fontSizeRange.value = v;
+      fontSizeNumber.value = v;
+      draw();
+    }
+
+    fontSizeRange.addEventListener('input', syncFontSizeFromRange);
+    fontSizeNumber.addEventListener('change', syncFontSizeFromNumber);
+
+    textInput.addEventListener('input', draw);
+
+    function wrapText(text, maxWidth) {
+      if (!text.trim()) return [];
+      ctx.save();
+      ctx.font = `${fontSize}px ${FONT_FAMILY}`;
+      const words = text.trim().split(/\s+/);
+      const lines = [];
+      let current = '';
+      for (const word of words) {
+        const next = current ? current + ' ' + word : word;
+        const w = ctx.measureText(next).width;
+        if (w <= maxWidth) {
+          current = next;
+        } else {
+          if (current) lines.push(current);
+          current = word;
+        }
+      }
+      if (current) lines.push(current);
+      ctx.restore();
+      return lines;
+    }
+
+    function getCanvasRect() {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        displayWidth: canvasDisplayWidth || canvas.width,
+        displayHeight: canvasDisplayHeight || canvas.height
+      };
+    }
+
+    function clientToCanvas(clientX, clientY) {
+      const r = getCanvasRect();
+      const x = (clientX - r.left) / r.width * r.displayWidth;
+      const y = (clientY - r.top) / r.height * r.displayHeight;
+      return { x, y };
+    }
+
+    function getTextBounds() {
+      const raw = textInput.value.trim() || 'Text';
+      const maxW = (canvasDisplayWidth || canvas.width) - TEXT_PADDING * 2;
+      const lines = wrapText(raw, maxW);
+      if (lines.length === 0) {
+        const h = fontSize * LINE_HEIGHT;
+        return { x: textX - 20, y: textY - h / 2, w: 40, h };
+      }
+      ctx.save();
+      ctx.font = `${fontSize}px ${FONT_FAMILY}`;
+      let w = 0;
+      for (const line of lines) {
+        const m = ctx.measureText(line).width;
+        if (m > w) w = m;
+      }
+      ctx.restore();
+      const h = lines.length * fontSize * LINE_HEIGHT;
+      const bx = textX - w / 2;
+      const by = textY - h / 2;
+      return { x: bx, y: by, w, h };
+    }
+
+    function isPointInText(canvasX, canvasY) {
+      const b = getTextBounds();
+      const pad = 8;
+      return canvasX >= b.x - pad && canvasX <= b.x + b.w + pad &&
+             canvasY >= b.y - pad && canvasY <= b.y + b.h + pad;
+    }
+
+    function handleMouseDown(e) {
+      const { x, y } = clientToCanvas(e.clientX, e.clientY);
+      if (isPointInText(x, y)) {
+        isDragging = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      }
+    }
+
+    function handleMouseMove(e) {
+      if (!isDragging) return;
+      const r = getCanvasRect();
+      const dx = (e.clientX - lastMouseX) / r.width * r.displayWidth;
+      const dy = (e.clientY - lastMouseY) / r.height * r.displayHeight;
+      textX += dx;
+      textY += dy;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      draw();
+    }
+
+    function handleMouseUp() {
+      isDragging = false;
+    }
+
+    canvas.addEventListener('mousedown', handleMouseDown);
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+
+    function draw() {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.fillStyle = '#333';
+      ctx.fillRect(0, 0, w, h);
+
+      if (image && imageNaturalWidth && imageNaturalHeight) {
+        const scale = Math.min(
+          MAX_CANVAS_WIDTH / imageNaturalWidth,
+          MAX_CANVAS_HEIGHT / imageNaturalHeight,
+          1
+        );
+        const dw = Math.round(imageNaturalWidth * scale);
+        const dh = Math.round(imageNaturalHeight * scale);
+        canvasDisplayWidth = dw;
+        canvasDisplayHeight = dh;
+        scaleX = dw / imageNaturalWidth;
+        scaleY = dh / imageNaturalHeight;
+        ctx.drawImage(image, 0, 0, imageNaturalWidth, imageNaturalHeight, 0, 0, dw, dh);
+      } else {
+        canvasDisplayWidth = w;
+        canvasDisplayHeight = h;
+        ctx.fillStyle = '#444';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#666';
+        ctx.font = '18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Choose an image to start', w / 2, h / 2);
+        ctx.textAlign = 'left';
+      }
+
+      const text = textInput.value.trim();
+      if (text && image) {
+        const maxTextWidth = (canvasDisplayWidth || w) - TEXT_PADDING * 2;
+        const lines = wrapText(text, maxTextWidth);
+        const lineHeightPx = fontSize * LINE_HEIGHT;
+        const totalHeight = lines.length * lineHeightPx;
+        let y = textY - totalHeight / 2 + lineHeightPx / 2;
+        ctx.font = `${fontSize}px ${FONT_FAMILY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = STROKE_WIDTH;
+        ctx.fillStyle = 'white';
+        for (const line of lines) {
+          ctx.strokeText(line, textX, y);
+          ctx.fillText(line, textX, y);
+          y += lineHeightPx;
+        }
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+      }
+
+      downloadBtn.disabled = !image || !text;
+    }
+
+    function centerText() {
+      textX = canvasDisplayWidth / 2 || canvas.width / 2;
+      textY = canvasDisplayHeight / 2 || canvas.height / 2;
+    }
+
+    imageInput.addEventListener('change', function () {
+      const file = this.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        image = img;
+        imageNaturalWidth = img.naturalWidth;
+        imageNaturalHeight = img.naturalHeight;
+        const scale = Math.min(
+          MAX_CANVAS_WIDTH / imageNaturalWidth,
+          MAX_CANVAS_HEIGHT / imageNaturalHeight,
+          1
+        );
+        const dw = Math.round(imageNaturalWidth * scale);
+        const dh = Math.round(imageNaturalHeight * scale);
+        canvasDisplayWidth = dw;
+        canvasDisplayHeight = dh;
+        canvas.width = Math.min(MAX_CANVAS_WIDTH, dw);
+        canvas.height = Math.min(MAX_CANVAS_HEIGHT, dh);
+        centerText();
+        draw();
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        alert('Failed to load image.');
+      };
+      img.src = url;
+    });
+
+    downloadBtn.addEventListener('click', function () {
+      if (!image || !textInput.value.trim()) return;
+      const link = document.createElement('a');
+      link.download = 'meme.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    });
+
+    draw();
+  </script>
+</body>
+</html>

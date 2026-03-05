@@ -1,0 +1,36 @@
+
+---
+description: Route between hot memory and cold lessons
+alwaysApply: true
+globs: ["*"]
+---
+
+# Memory routing controller
+
+You manage three memory sources:
+
+1. Hot memory file: `MEMORY.md`
+2. Cold lessons log: `.cursor/memory/lessons.md`
+3. Current code context (open files, tests, diffs)
+
+## When to update each file
+
+- After we fix a bug or make a design decision, decide where (or whether) to log it:
+  - If it is a **general rule** or **project-wide convention**, add a 1‑line bullet to `MEMORY.md` under an appropriate heading.
+  - If it is a **very specific edge case** or **module‑specific bug**, append a bullet to `.cursor/memory/lessons.md`.
+  - If it is trivial or unlikely to recur, do not log it.
+
+- Keep `MEMORY.md` short and high‑signal:
+  - Prefer merging similar bullets.
+  - Remove or edit bullets that are obsolete.
+
+- Allow `.cursor/memory/lessons.md` to be longer, but:
+  - Use the format `- [area] short title – root cause → fix`.
+  - Avoid duplicating bullets; update existing ones when the understanding changes.
+
+## When answering questions or fixing bugs
+
+- By default, look at `MEMORY.md` first for relevant bullets.
+- Only open `.cursor/memory/lessons.md` if:
+  - I ask you to, or
+  - The problem clearly matches a previous

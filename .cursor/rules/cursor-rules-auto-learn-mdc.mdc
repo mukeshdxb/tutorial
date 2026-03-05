@@ -1,0 +1,34 @@
+---
+description: Auto-learn from bugs and route memory
+alwaysApply: true
+globs: ["*"]
+---
+
+# Memory routing rules
+
+You manage three memory layers:
+
+1. Hot memory: `MEMORY.md`
+2. Cold lessons log: `.cursor/memory/lessons.md`
+3. Local code context (current files, tests, diffs)
+
+## When fixing bugs
+
+- After a bug is fixed, decide:
+  - If it reflects a **general principle** or **recurring pitfall**, summarize it in 1 short bullet and add it under an appropriate heading in `MEMORY.md`.
+  - If it is **very specific** to a module, edge case, or external API quirk, log it as a bullet in `.cursor/memory/lessons.md`.
+
+- When updating `MEMORY.md`, keep it under ~150–200 lines and remove or merge outdated bullets to stay concise.
+
+- When updating `.cursor/memory/lessons.md`, append bullets with this format:
+  - `- [area] short title – root cause → fix summary`
+
+## Using memory during tasks
+
+- Before proposing a design or fix, first check `MEMORY.md` for relevant bullets.
+- Only open `.cursor/memory/lessons.md` if:
+  - The task touches a previously buggy area, or
+  - I explicitly ask you to look for past related bugs or lessons.
+
+- When searching `.cursor/memory/lessons.md`, scan and quote or reference only the 1–3 most relevant bullets, not the whole file.
+
